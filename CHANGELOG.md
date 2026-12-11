@@ -1,0 +1,38 @@
+# 变更日志 / Changelog
+
+格式照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；版本号用 `MAJOR.MINOR.PATCH`，当前处于 `0.x`，破坏性改动会写在 `Changed` 里而不升主版本。
+
+## [0.1.0] — 首个公开版本
+
+第一个可以装给别人用的版本。核心是两件事：给代理一个"生"和一个"说"，然后把它们记成一张图和几间群聊。
+
+### Added
+
+- **两个原语**：`swarm_create`（在你下面生一个代理）和 `swarm_tag`（把这一轮回复投进一个或多个群并唤醒其他成员）。其余工具都是围绕这两件事的读与改。
+- **代理工具**：`swarm_list_agents`、`swarm_rename`、`swarm_set_avatar`、`swarm_set_parent`、`swarm_send`、`swarm_remove`。移除只允许**直接父节点**执行，改名与换头像只允许**自己**。
+- **群工具**：`swarm_create_group`、`swarm_list_groups`、`swarm_read_group`。私聊就是一个两人群，人类与代理在 `senderId` 上等价。
+- **`delay1`**：让本轮先停一次、等新输入再继续。配合蜂群用来"说完就睡"。
+- **`swarm` 会话预设**：新会话可选，把多代理视图绑在这个模式上；预设由 `cordis.patch.yml` 内的 `preset-swarm` 行声明。
+- **会话内视图**：左栏成员列表（层级缩进、未读角标）、中间消息流、右侧实时节点图（每条消息一条边，右键拖动节点，滚轮缩放），以及成员详情浮窗。
+- **会话面板**：右侧栏「环境 / 子智能体」卡里的「群」一节，列出所有聊天与本会话所在的群。
+- **按群过滤**：`conversation.chat.turnTail` 上的折叠条。提问与回复**各自**判定——提问按你发送时所在群（自动打标），回复按成员 `swarm_tag` 报的群。不属于当前群的半边折成一行，点开只展开这一回合。
+- **通知设置**：全部通知 / 仅被叫到 / 静默，按成员级别（直接上级 / 同组 / 其他）决定谁的消息值得唤醒。
+- **配置文件**：`<DSH_HOME>/swarm-mode/config.json`，`enabled`、`debounceMs`、`maxTurns`、`notifyLevel`、`notifyRules`、`allowPeerWake`、`allowSubagentWake`、`autoTag`、`sessionListEnabled`、`filterEnabled`、`filterChrome`、`debug`；宿主侧暴露 `GET/POST /swarm-mode/config`，改完即时生效。
+- **板子持久化**：`<workspace>/.dsh/swarm/board.json`，随工作区目录走。当前 schema `version: 2`：`sessions`、`agents`、`groups`、`tags`、`unread`、`pings`、`human`。
+
+### Changed
+
+- 板子不再存消息正文。旧版本的 `messages`、`seenAt`、`reads` 会在下次写入时被清掉，未读只剩计数。文字仍在各自 Session 的日志里，视图只显示"在哪说的、谁说的"。
+- 标签渲染位置从回合尾部容器移到 `conversation.chat.turnTail`，落在正文末尾、动作栏之上。
+- 折叠条与 tag 样式按宿主的 `--dsw-alias-*` token 重做，跟随浅色/深色主题。
+
+### Removed
+
+- `swarm_messages` 工具与 `queryMessages`：读全板消息对模型价值低、字节成本高（一次 `swarm_list_groups` 就近万字符）。
+- 群成员管理、广播、回复给某条消息、会话列表里的消息预览与"上次活跃"。
+
+### 已知限制
+
+- 只在 DSH `0.2.3-alpha.2`（桌面端 web profile）实测过；`engines.dsh` 写的就是这个范围。
+- 视图与投递依赖宿主未公开的会话事件与 `turnTail` 插槽，宿主升级时可能失效。
+- 群聊历史只有计数，没有正文回放；要读原文得回到对应的 Session。

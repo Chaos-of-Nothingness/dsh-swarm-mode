@@ -1,0 +1,16 @@
+node_modules/
+.preview/
+*.backup-*/
+*.tgz
+.DS_Store
+
+# one-shot refactor scripts and dumps from development
+_fix-*.mjs
+_split-*.mjs
+_patch-preset.mjs
+_board-live-dump.json
+
+# internal working notes (local paths, session history)
+HANDOVER.md
+AUDIT-TASKS.md
+CLIENT-NOTES.md

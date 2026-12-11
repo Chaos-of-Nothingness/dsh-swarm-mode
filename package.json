@@ -1,0 +1,51 @@
+{
+  "name": "dsh-swarm-mode",
+  "version": "0.1.0",
+  "license": "MIT",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "multi-agent",
+    "swarm",
+    "agent-team"
+  ],
+  "type": "module",
+  "description": "Swarm mode: a new-session preset whose multi-agent view is bound to that mode.",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./board": "./board.js",
+    "./delivery": "./delivery.js",
+    "./runtime": "./runtime.js",
+    "./constants": "./constants.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "board.js",
+    "delivery.js",
+    "runtime.js",
+    "constants.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md"
+  ],
+  "engines": {
+    "dsh": "^0.2.3-alpha.2"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  }
+}

@@ -1,0 +1,215 @@
+# Swarm mode bundle.
+#
+# Two inserts:
+#   1. the Host half of the plugin (tree endpoint + preset lock + prompt note),
+#   2. a new agent preset `swarm` that the New Session picker lists.
+#
+# The preset restates the tools a session needs and gives the delegation group
+# its own `subagents` service so the concurrency ceiling is a property of the
+# mode rather than of the whole process.
+
+- insert:
+    - id: swarm-mode
+      name: 'dsh-swarm-mode'
+      config:
+        enabled: true
+        # How many times one member may wake the same other member per 60s.
+        # 0 = no limit, which is the right default: the address book already
+        # decides who can reach whom, and a second opinion at the delivery
+        # point can only disagree with it. Raise it only if a pair of agents
+        # starts answering each other's receipts in a loop.
+        wakeLimit: 0
+        # Who draws the "收到执行请求" row above a waking message.
+        #   swarm  = this plugin claims the host's turn-trigger row and puts the
+        #            group name and the sender in it.
+        #   native = leave the host's own row alone; it says only "收到执行请求".
+        # This lives here rather than as a button in the panel for one reason: the
+        # claim happens while the client boots, so a button could not take effect
+        # without a reload, and a toggle that needs a reload but looks instant is
+        # a trap. One line in a file says it once, for every browser.
+        triggerRow: swarm
+        # How long one member's wake of another counts against `wakeLimit`.
+        wakeWindowSec: 60
+        # How long an unanswered "delivered but not picked up" arrow stays on the
+        # picture before it is swept.
+        wakeGraceSec: 90
+        # How often a parked pane re-reads occupancy while a member is turning.
+        # Lower = the ring follows the real agent more closely, at the cost of
+        # re-reading a few Maps per tick.
+        statusTickMs: 350
+        # How often the settlement switch is re-checked for members already up.
+        sweepMs: 1500
+        # Free-form note cap, in characters.
+        noteMax: 160
+        # One-line notice cap, in characters.
+        noticeSummaryMax: 120
+        # Avatar data-URI cap, in KB. A 64KB upload cannot reach it; it exists to
+        # bound a hand-edited board.
+        avatarKb: 195
+        # How many trailing events one status read replays, and the bound on the
+        # per-agent replay buffer.
+        tailEvents: 24
+        replayCap: 400
+        # Verbose logging on both halves (this file's `console.warn`/`error` plus
+        # the client's `[swarm]` traces). Off by default.
+        debug: false
+
+    - id: preset-swarm
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: swarm
+        name: 蜂群
+        description: 多代理 IM 模式：lead 与子代理都是聊天室成员，可无限并发，用创造与发消息两个原语协作。
+        order: 5
+        plugins:
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          - id: planning
+            name: cordis:group
+            group: true
+            isolate:
+              planMode: true
+            config:
+              - id: plan-mode
+                name: '@deepseek-ai/dsh-plan-mode'
+                # Required by PlanModeConfig; the row fails to activate without it.
+                config:
+                  section: |
+                    You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.
+
+                    Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.
+
+                    The tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. Do not use todo_write to track this planning phase: it tracks implementation after an approved plan, while the plan itself belongs in exit_plan_mode.
+
+                    Resolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer. Do not ask the user where code lives or how current behavior works when you can find out.
+
+                    Make the plan decision-complete: state the goal and success criteria; group implementation changes by subsystem; identify public API, schema, and data-flow changes; cover edge cases, failure modes, tests, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another engineer can implement it without making design decisions.
+
+                    When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          # The whole delegation stack lives in one group so the service that
+          # counts running children, the providers that start them, and the
+          # tools that ask for them are the same instance.
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate:
+              workflowEngine: true
+              subagents: true
+            config:
+              - id: subagent
+                name: '@deepseek-ai/dsh-subagent'
+                config:
+                  # No ceiling: the schema caps at Number.MAX_SAFE_INTEGER, so
+                  # this is "unlimited" expressed inside the type rather than a
+                  # big number someone might still hit. Every concurrent child
+                  # is a live model call, so this is a deliberate choice, not a
+                  # safe default.
+                  maxActiveSubagents: 9007199254740991
+                  maxDepth: 9007199254740991
+              - id: subagent-spawn-in-process
+                name: '@deepseek-ai/dsh-subagent-spawn-in-process'
+                config:
+                  providerName: spawn
+              - id: subagent-fork-in-process
+                name: '@deepseek-ai/dsh-subagent-fork-in-process'
+                config:
+                  providerName: fork
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+                # send_message / list_agents only work for the tree root, and `swarm_tag`
+                # is the swarm's way to answer a group. Leaving these on is how a
+                # subagent ends up with "agent has no active runtime owner".
+                disabled: true
+                config:
+                  interrupt: false
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                # A child spawned by this tool never reaches the board; `swarm_create`
+                # is the only door that also writes the roster row.
+                disabled: true
+                config:
+                  provider: spawn
+                  toolName: subagent
+                  modelSelection: true
+                  modelDiscovery: true
+              - id: tool-subagent-fork
+                name: '@deepseek-ai/dsh-tool-subagent'
+                disabled: true
+                config:
+                  provider: fork
+                  toolName: subagent_fork
+              - id: workflow-ptc
+                name: '@deepseek-ai/dsh-workflow-ptc'
+                config:
+                  provider: spawn
+              - id: tool-workflow
+                name: '@deepseek-ai/dsh-tool-workflow'
+                # Workflow fans out its own agents, which also stay off the board.
+                disabled: true
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-plugin-manager
+            name: '@deepseek-ai/dsh-plugin-manager/tools'
+            disabled: true
+          - id: tool-plugin-market
+            name: '@deepseek-ai/dsh-plugin-market/tools'
+            disabled: true
+

@@ -1,0 +1,9 @@
+{
+  "meta": {
+    "title": "Swarm mode",
+    "description": "Adds a Swarm mode to the new-session mode picker. A Session started in it grows a \"Swarm\" button in its header; opening it puts a floating drawer on the right: the group list with unread counts on top, the current group's messages in the middle, and a live node graph below — ownership is a solid arrow from parent to child, traffic is a dashed arrow that exists only until the addressee replies, tagged with a short excerpt of the message. The human is the root, the lead is the first member, and every agent can birth its own children; agents are created by agents, so there is no create form in the UI. Chat uses the native DSH composer: Enter talks to the Session's own agent, and while the drawer is open a \"→ Send to …\" button addresses the same text to the group you are reading. The drawer appears only in Swarm Sessions. Concurrent children are unlimited."
+  },
+  "teamTitle": "Agent collaboration",
+  "teamLocked": "on · locked",
+  "teamLockedHint": "Swarm mode always runs with collaboration on."
+}
