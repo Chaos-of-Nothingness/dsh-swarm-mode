@@ -4,7 +4,7 @@
 并给这个模式配一块能看清他们往来关系的节点图。
 
 - 包名 `dsh-swarm-mode`，版本 `0.1.0`，`engines.dsh ^0.2.3-alpha.2`
-- Host 半边 `index.js`（约 1000 行），Client 半边 `client.js`（约 1900 行），零依赖、零构建
+- Host 半边 `src/index.js`（约 1000 行），Client 半边 `client.js`（约 1900 行），零依赖、零构建
 - 安装：`plugin_manager { action: "install_bundle", target: "<本目录绝对路径>" }`
 
 ---
@@ -434,3 +434,4 @@ dsh-swarm-mode/
 - 节点位置是**每块板**的数据，但图是**按工作区**画的，所以拖动会写回当前板
 - `preset-minimal` 用 `complete: true` 把整个系统提示替换掉，蜂群的工具说明在那种模式里不会出现
 - 面板与宿主之间是 1.5 秒轮询，不是 WebSocket；拖拽、滚动是本地即时反馈，消息延迟最多一拍
+

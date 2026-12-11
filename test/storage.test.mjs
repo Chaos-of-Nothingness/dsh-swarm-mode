@@ -1,4 +1,4 @@
-import { blankState, normalizeState, unreadFor, bumpUnread, clearUnread, pruneUnread } from './board.js'
+import { blankState, normalizeState, unreadFor, bumpUnread, clearUnread, pruneUnread } from '../src/board.js'
 
 let bad = 0
 const ok = (cond, label) => { if (!cond) { bad++; console.log('FAIL', label) } else console.log('PASS', label) }
@@ -27,6 +27,7 @@ ok(legacy.seq === 4, 'seq survives normalization')
 
 console.log(bad === 0 ? 'all storage probes passed' : `${bad} failed`)
 process.exit(bad === 0 ? 0 : 1)
+
 
 
 

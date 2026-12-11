@@ -11,29 +11,38 @@
   ],
   "type": "module",
   "description": "Swarm mode: a new-session preset whose multi-agent view is bound to that mode.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Chaos-of-Nothingness/dsh-swarm-mode.git"
+  },
+  "homepage": "https://github.com/Chaos-of-Nothingness/dsh-swarm-mode#readme",
+  "bugs": {
+    "url": "https://github.com/Chaos-of-Nothingness/dsh-swarm-mode/issues"
+  },
   "exports": {
-    ".": "./index.js",
+    ".": "./src/index.js",
     "./client": "./client.js",
-    "./board": "./board.js",
-    "./delivery": "./delivery.js",
-    "./runtime": "./runtime.js",
-    "./constants": "./constants.js",
+    "./board": "./src/board.js",
+    "./delivery": "./src/delivery.js",
+    "./runtime": "./src/runtime.js",
+    "./constants": "./src/constants.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
   "files": [
-    "index.js",
     "client.js",
-    "board.js",
-    "delivery.js",
-    "runtime.js",
-    "constants.js",
+    "src/*.js",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
     "README.md",
-    "README.zh-CN.md"
+    "README.zh-CN.md",
+    "CHANGELOG.md",
+    "LICENSE"
   ],
+  "scripts": {
+    "test": "node test/hygiene.test.mjs && node test/storage.test.mjs && node test/chrome.test.mjs"
+  },
   "engines": {
     "dsh": "^0.2.3-alpha.2"
   },
@@ -50,3 +59,4 @@
     }
   }
 }
+

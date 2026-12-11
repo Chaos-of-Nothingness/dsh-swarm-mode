@@ -2,7 +2,7 @@
 // (copy/rating/share/tokens/timestamp) goes with it — our own bar must survive.
 import fs from 'node:fs'
 
-const src = fs.readFileSync('./client.js', 'utf8')
+const src = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 const start = src.indexOf('function SwarmTurnFilter(')
 if (start < 0) throw new Error('SwarmTurnFilter not found')
 let depth = 0, end = -1
@@ -133,6 +133,8 @@ function build() {
 
 console.log(failures === 0 ? '\nall chrome probes passed' : `\n${failures} chrome probe(s) failed`)
 process.exit(failures === 0 ? 0 : 1)
+
+
 
 
 

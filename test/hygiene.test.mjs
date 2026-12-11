@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { sweepLegacyBoards } from './board.js'
+import { sweepLegacyBoards } from '../src/board.js'
 
 let failed = 0
 function check(name, condition, detail) {
@@ -49,4 +49,5 @@ for (const file of made) {
 
 console.log(failed === 0 ? '\nall hygiene probes passed' : `\n${failed} hygiene probe(s) failed`)
 process.exit(failed === 0 ? 0 : 1)
+
 
