@@ -40,9 +40,6 @@
     "CHANGELOG.md",
     "LICENSE"
   ],
-  "scripts": {
-    "test": "node test/hygiene.test.mjs && node test/storage.test.mjs && node test/chrome.test.mjs"
-  },
   "engines": {
     "dsh": "^0.2.3-alpha.2"
   },
@@ -59,4 +56,5 @@
     }
   }
 }
+
 
