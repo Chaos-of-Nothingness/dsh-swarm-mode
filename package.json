@@ -35,6 +35,7 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
+    "assets/*.webp",
     "README.md",
     "README.zh-CN.md",
     "CHANGELOG.md",
@@ -56,5 +57,6 @@
     }
   }
 }
+
 
 

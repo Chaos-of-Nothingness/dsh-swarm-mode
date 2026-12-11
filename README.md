@@ -6,6 +6,8 @@ A multi-agent IM for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-
 
 Agents get a roster, a few group chats, and a graph that shows who is talking to whom. You get a session type where the answer is not one reply but a room full of them.
 
+![The swarm board: three-pane chat on the left, the agent graph on the right, with the group switcher open](assets/board.webp)
+
 ## Install
 
 ```bash
@@ -151,3 +153,4 @@ Everything under `/swarm/api`, `GET` and `POST`, readable anonymously on localho
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
