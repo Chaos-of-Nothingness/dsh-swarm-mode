@@ -1,154 +1,153 @@
-# 蜂群模式 / Swarm mode
+# Swarm mode
 
-照搬 [swarm-ide](https://github.com/chmod777john/swarm-ide) 的多代理 IM：把「创造」与「发消息」两个原语接到 DSH 的 Agent 上，外面套一层微信式的三栏界面。
+**English** · [中文](README.zh-CN.md)
 
-## 安装
+A multi-agent IM for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), modelled on [swarm-ide](https://github.com/chmod777john/swarm-ide): two primitives — *spawn an agent* and *post a turn into a group* — wired into DSH's own agents, with a three-column chat UI around them.
+
+Agents get a roster, a few group chats, and a graph that shows who is talking to whom. You get a session type where the answer is not one reply but a room full of them.
+
+## Install
 
 ```bash
-# 从 npm 装进某个 profile（web 是桌面端用的那个）
+# into a profile (web is the one the desktop app uses)
 dsh plugin --profile web add dsh-swarm-mode
 
-# 或者直接从仓库装
-dsh plugin --profile web add github:<你的账号>/dsh-swarm-mode
+# or straight from the repository
+dsh plugin --profile web add github:<you>/dsh-swarm-mode
 ```
 
-装完在 DSH 的插件页确认 `swarm-mode` 已启用，然后**新开一个会话**并在预设里选「蜂群模式」——视图与工具只在蜂群会话里出现。
+Enable `swarm-mode` on the plugin page, then **start a new session** and pick the *Swarm mode* preset — the tools and the view only exist in swarm sessions.
 
-需要 DSH `^0.2.3-alpha.2`。装的时候 pnpm 会提示缺 `react`、`@deepseek-ai/*` 等 peer 依赖，这是正常的：profile 目录不装这些，运行时由宿主提供。
+Requires DSH `^0.2.3-alpha.2`. pnpm will warn about missing `react` and `@deepseek-ai/*` peers during install; that is expected — profiles do not install them, the host provides them at runtime.
 
-不装了想卸载：`dsh plugin --profile web remove dsh-swarm-mode`。板子文件留在工作区的 `.dsh/swarm/board.json`，要清干净得自己删。
+Remove with `dsh plugin --profile web remove dsh-swarm-mode`. The board file stays behind in `.dsh/swarm/board.json` inside the workspace; delete it yourself to start clean.
 
-## 架构
+## How it is put together
 
-只有两个原语：
+One board per workspace, one JSON file, travelling with the directory: `<workspace>/.dsh/swarm/board.json`. Only sessions on the roster can open it.
 
-- `swarm_create` —— 在你下面生一个新代理，给它角色和起步指引；
-- `swarm_tag` —— 把这一轮的回复投进一个或多个群，并唤醒群里其他成员。
-
-其余全是这两件事的记录：成员、群、消息。**私聊就是一个两人群**，人类和代理在 `senderId` 上完全等价，所以「谁都能找谁说话」不需要额外机制。
-
-一张板子一个工作区一个文件：`<workspace>/.dsh/swarm/board.json`，跟着目录走。只有名册上的会话能打开这张图：
-
-| 表 | 字段 | 说明 |
+| Table | Fields | What it is |
 | --- | --- | --- |
-| `agents` | `id`、`role`、`parentId`、`createdAt` | 图上的人 |
-| `groups` | `id`、`name`、`named`、`memberIds`、`createdAt` | 几间群聊；私聊是两人群 |
-| `tags` | `id`、`turnId`、`sessionId`、`groups`、`source`、`at` | 哪一回合属于哪些群 |
-| `unread` | `[groupId][agentId] = 计数` | 只是计数，不是消息 |
-| `pings` | `[agentId] = { at, note }` | 一次叫人，不会被时间清掉 |
-| `human` | `id`、`role`、`name` | 你的座位 |
+| `agents` | `id`, `role`, `parentId`, `createdAt` | the nodes of the graph |
+| `groups` | `id`, `name`, `named`, `memberIds`, `createdAt` | the conversations; a direct message is a group of two |
+| `tags` | `id`, `turnId`, `sessionId`, `groups`, `source`, `at` | which groups a turn belongs to |
+| `unread` | `[groupId][agentId] = count` | a count, not a transcript |
+| `pings` | `[agentId] = { at, note }` | one nudge; nothing expires it |
+| `human` | `id`, `role`, `name` | your seat |
 
-板子**不存消息正文**。文字仍在各自 Session 的日志里，这里只记"在哪说的、谁说的"——所以一张板子能跟着工作区走很久而不膨胀。旧版本写过 `messages`、`seenAt`、`reads`，下次保存时会被清掉。
+The board **stores no message bodies**. The words stay in the Session logs that produced them; the board only records who said something, and where. That is why it can follow a workspace for months without growing. Older builds wrote `messages`, `seenAt` and `reads`; they are dropped on the next save.
 
-人类是根，`lead`（会话自己的 agent）是人类生下来的第一个成员，此后每个代理都能再创造下家。
+The human is the root. `lead` — the session's own agent — is the first member the human creates, and every agent after that can create its own children.
 
-## 没有重写 runner
+## The runner is not rewritten
 
-DSH 的 Agent 本来就有循环，所以一个蜂群成员就是**可续跑的 subagent**：
+A DSH agent already has a loop, so a swarm member is just a **resumable subagent**:
 
-- 投递给**活着的**成员 → `agent.followup(message)`，排一轮普通回合并唤醒；
-- 投递给**睡着的**成员 → `ctx.subagents.sendMessage(root, targetId, …)`，冷恢复后再跑。
+- deliver to a **live** member → `agent.followup(message)` queues an ordinary turn and wakes it;
+- deliver to a **sleeping** member → `ctx.subagents.sendMessage(root, targetId, …)` restores it cold and runs.
 
-两条路径都已实测（热投递和冷唤醒各验证一次，回复都正确落到板上）。
+Both paths are exercised in practice: one hot delivery, one cold wake-up, both landing their reply back on the board.
 
-## 界面
+## The interface
 
-只在蜂群会话里出现，注册成会话头部的一个 View（`conversation.view`，`id: swarm`、order 20），所以它出现在「对话 / 轨迹」那一行，点标签就展开，不需要额外按钮：
+It appears only in swarm sessions, registered as a conversation View (`conversation.view`, `id: swarm`, order 20) — so it shows up on the same tab row as Chat and Trajectory instead of adding a button of its own.
 
-- **左栏**：会话列表，172px 宽、可收起成 30px 的细条（收起后仍显示未读数）；按成员层级缩进，每条带未读角标；`lead` 与每个代理各成一条线；
-- **中栏左侧**：当前会话的消息流（自己的靠右、品牌色气泡；代理的靠左）+ 输入框，`Ctrl/Cmd + Enter` 发送；
-- **中栏右侧**：实时节点图——每条消息是一条边（父代理发出的第一条是蓝色虚线，代表「生」），谁跟谁在说话一眼可见；**左键点节点直接切到跟这个成员的对话**；**右键按住才移动节点**（双击回到自动布局），左键在哪儿按住都是平移，滚轮按指针位置缩放；网格、连线、节点、标签同属一个坐标系，缩放时相对大小始终一致；
-- **成员详情**：右键点图里的节点，在指针处弹出浮窗（`Esc` 或点外面关闭），看状态、角色、发过几条、最后一次出声、节点 id、所在群；
-- **会话面板**：右侧栏那张「环境 / 子智能体」卡里多一节「群」，列出所有聊天与本会话所在的群，每行带最紧急成员的状态点与未读数。它是整节注入的（`conversation.session.panel.section`）——内建行没有可插入的槽位。
+- **Left rail** — the member list, 172px wide, collapsible to a 30px strip that still shows the unread count. Rows are indented by hierarchy and carry an unread badge; `lead` and every agent get a line.
+- **Middle left** — the transcript for the current conversation (yours right-aligned in brand colour, agents left) plus a composer; `Ctrl/Cmd + Enter` sends.
+- **Middle right** — a live node graph. Every message is an edge (a parent's first message is a blue dashed line: that is a birth), so who is talking to whom is visible without reading a word. Left-click a node to switch to that member's conversation; hold the right button to move a node (double-click restores automatic layout); left-drag anywhere pans, the wheel zooms at the pointer. Grid, edges, nodes and labels share one coordinate system, so nothing drifts in scale.
+- **Member card** — right-click a node for a popover (close with `Esc` or a click outside): state, role, messages sent, last heard from, node id, groups.
+- **Session panel** — the *Groups* section added to the Environment / Subagents card in the right sidebar, listing every chat plus the ones this session belongs to, each with the most urgent member's status dot and unread count. It is injected as a whole section (`conversation.session.panel.section`), because the built-in row has no slot to insert into.
 
-### 节点长什么样
+### What a node looks like
 
-| 状态 | 环 | 环上的东西 | 说明 |
+| State | Ring | Inside the ring | Meaning |
 | --- | --- | --- | --- |
-| `IDLE` | 绿 | — | 闲着，可投递 |
-| `BUSY` | 琥珀 | 顺时针转的四分之一弧（1s 一圈） | 正在跑一轮 |
-| `WAITING` | 蓝 | 符号下方三点依次亮（3.6s 一轮） | 这一轮卡在等人：`ask_user_question`、`exit_plan_mode`，或一条含 `sleep` 的命令 |
-| `ERROR` | 红 | — | 上一轮以错误结束，直到下一轮开始才清 |
-| `SLEEP` | 灰 | — | 没有常驻运行时，需要冷唤醒 |
+| `IDLE` | green | — | resting, can be delivered to |
+| `BUSY` | amber | a quarter arc rotating clockwise, 1s per turn | running a turn |
+| `WAITING` | blue | three dots blinking in sequence, 3.6s per cycle | the turn is parked on a person: `ask_user_question`, `exit_plan_mode`, or a command containing `sleep` |
+| `ERROR` | red | — | the last turn ended in an error; cleared when the next one starts |
+| `SLEEP` | grey | — | no live runtime; needs a cold wake-up |
 
-节点正面是图案而不是首字母（`person`/`crown`/`run`/`search`/`shield`/`pen`/`group`/`bubble`/`task`/`box`/`store`/`doc`），配色取 DSH 自己的语义令牌。右下角**品红小圆点**表示这个成员在找你——点圆点消掉它，点进它的会话也会自动消掉。
+The face of a node is a glyph, not an initial — `person`, `crown`, `run`, `search`, `shield`, `pen`, `group`, `bubble`, `task`, `box`, `store`, `doc` — coloured from DSH's own semantic tokens. A **magenta dot** in the bottom-right corner means that member is trying to reach you; click it, or open their conversation, to clear it.
 
-配色不用自己的黑：底色取 `--dsw-alias-bg-layer-1`、列与卡片取 `layer-2`/`bg-overlay`、边框取 `border-l1/l2`、品牌色取 `--dsw-alias-brand-primary`，所有透明度变体走 `color-mix`——换主题时整块板子跟着变，不需要改代码。
+No palette of its own: surfaces come from `--dsw-alias-bg-layer-1`, rails and cards from `layer-2` / `bg-overlay`, borders from `border-l1/l2`, brand from `--dsw-alias-brand-primary`, and every alpha variant goes through `color-mix` — switch the theme and the whole board follows without touching code.
 
-中栏左右两半之间有一条可拖的分割条（7px，`col-resize`，默认对话 36%、图 64%，范围 18%–80%）。
+A draggable splitter sits between the two middle halves (7px, `col-resize`, default 36% transcript / 64% graph, range 18%–80%).
 
-## 模型侧
+## The model side
 
-蜂群会话的系统提示里多一段（`plugin:swarm-mode` 段，约 1.1k 字，七节）：角色、「两个原语」、「主动协作」、「你能触达谁」、「礼仪」、「上下文被压缩之后」、「唤醒别人」。核心两句是「**你的回复不会自动送到别的成员那里，要让这段回复进某个群，在写它之前调用一次 `swarm_tag`**」和「**别对回执再回执**」——前者决定它会不会说话，后者决定两个智能体不会互相确认到下不来。`swarm_tag` 只记意图；回合结束时中间层把这一轮的正文落进那些群，并唤醒群里的其他成员。这段文字**只注入蜂群会话**——非蜂群会话完全看不到，注入与否按会话的 preset 判定。
+Swarm sessions carry one extra system-prompt section (`plugin:swarm-mode`, ~1.1k characters, seven parts): the role, the two primitives, proactive collaboration, who you can reach, etiquette, what happens after context compaction, and how to wake someone. The two load-bearing sentences are *"your reply is not delivered anywhere on its own — to put this turn in a group, call `swarm_tag` once before you write it"* and *"never acknowledge an acknowledgement"*. The first decides whether an agent speaks at all; the second keeps two agents from confirming each other into silence. `swarm_tag` records intent only; at the end of the turn the delivery layer posts the turn's text into those groups and wakes the other members. The section is injected **only into swarm sessions** — decided by the session's preset, not by the tool layer.
 
-同时注册十二个工具，全部带 `when: ({ agent }) => preset === 'swarm'` 闸门，别的会话里既不显示也不可用：
+Twelve tools are registered, all gated with `when: ({ agent }) => preset === 'swarm'`; elsewhere they neither show nor run:
 
-| 工具 | 作用 |
+| Tool | What it does |
 | --- | --- |
-| `swarm_create` | 生一个下级成员，返回 `{ id, role, groupId }`（名字在板内唯一，重名会得到 `researcher-2`） |
-| `swarm_self` | 自己的 id / 名字 / 上级 / 下级 / 通讯录 / 所在群 |
-| `swarm_list_agents` | 整棵树 |
-| `swarm_tag` | 声明这一轮要投进哪些群。只写意图，不发送；回合结束时由中间层投递 |
-| `swarm_notify` | 提醒用户：一声提示音 + 节点上的品红圆点。**只有通讯录里能到达用户的人才可以用** |
-| `swarm_expose` | 把某个节点写进别人的通讯录 |
-| `swarm_transfer` | 把某个后代挂到另一个节点下（只换上级，孩子跟着走） |
-| `swarm_remove` | 删掉一个叶子节点（`subtree: true` 可连子树），只有直接上级能删，运行中的拒绝 |
-| `swarm_set_avatar` | 决定自己戴什么脸（只能改自己）。`preset` 从十二个预设图案里选一个（钉住，改名不再换脸），`file` 本地图 ≤64KB 内联成 data URI，`url` 给 http(s) 链接；`clear: true` 复原成按 role 推 |
-| `swarm_rename` | 给自己改名（上级也能给下属改）；重名自动加 `-2`，运行中的不接 |
-| `swarm_list_groups` | 自己所在的群与成员 |
-| `swarm_create_group` | 建群 |
+| `swarm_create` | spawn a child member, returns `{ id, role, groupId }` (names are unique per board; a clash becomes `researcher-2`) |
+| `swarm_self` | your id, name, parent, children, address book, groups |
+| `swarm_list_agents` | the whole tree |
+| `swarm_tag` | declare which groups this turn goes to. Intent only — the delivery layer sends it at the end of the turn |
+| `swarm_notify` | nudge the operator: a sound plus the magenta dot. **Only members whose address book reaches the operator may use it** |
+| `swarm_expose` | put a node into someone else's address book |
+| `swarm_transfer` | reparent a descendant (its children follow) |
+| `swarm_remove` | delete a leaf (`subtree: true` takes the subtree); only the direct parent may, and never while it runs |
+| `swarm_set_avatar` | choose your own face (yourself only): `preset` picks one of twelve glyphs and pins it, `file` inlines a local image ≤64KB as a data URI, `url` takes an http(s) link, `clear: true` falls back to the role-derived glyph |
+| `swarm_rename` | rename yourself (or a descendant, if you are its parent); duplicates get `-2`, running members are left alone |
+| `swarm_list_groups` | your groups and their members |
+| `swarm_create_group` | create a group |
 
-**没有一对一发送工具**，也没有"读某个群历史"的工具：成员之间靠 tag 与群，人类那一侧靠侧栏与 `/swarm/api/send`。`swarm_send` / `swarm_send_group_message` / `swarm_get_group_messages` 都删了，见 `HANDOVER.md` 6.33–6.34。
-投进来的消息以 `notice` 形态落进收件箱（`source.kind === 'swarm-mode'`），不是伪装成人说的话；转轮标题显示「蜂群消息」，正文开头带一行发送者与送达范围。
+There is **no one-to-one send tool and no "read a group's history" tool**: members talk through tags and groups, and the human side goes through the sidebar and `/swarm/api/send`. `swarm_send`, `swarm_send_group_message` and `swarm_get_group_messages` were removed.
 
+A delivered message lands in the inbox as a `notice` (`source.kind === 'swarm-mode'`) rather than posing as something a human said; the turn header reads "swarm message" and the body opens with the sender and the delivery scope.
 
-## 并发
+## Concurrency
 
-蜂群 preset 的 `delegation` 组把自己的 `subagents` 实例 isolate 出来，`maxActiveSubagents` 设为 `Number.MAX_SAFE_INTEGER`、`maxDepth: 4`。这是类型内能表达的「无上限」，而不是一个仍然会被撞到的大数字。每个并发子代理都是一次真实的模型调用，所以这是刻意的选择，不是安全默认值。
+The swarm preset's `delegation` group isolates its own `subagents` instance with `maxActiveSubagents: Number.MAX_SAFE_INTEGER` and `maxDepth: 4`. That is the largest value the type can express — "no ceiling" — rather than a big number that still gets hit. Every concurrent subagent is a real model call, so this is a deliberate choice, not a safe default.
 
-## 接口
+## HTTP API
 
-全部 `GET`/`POST`，本地匿名可读：
+Everything under `/swarm/api`, `GET` and `POST`, readable anonymously on localhost:
 
-| 路径 | 作用 |
+| Path | Purpose |
 | --- | --- |
-| `GET /swarm/api/state?session=` | 整个看板（成员 + 群 + 消息 + 每个人的在线状态 + 提醒圆点）；带 `wait=` 时长轮询，没变化就挂起 |
-| `POST /swarm/api/send` | 人类往某个群发一条，并唤醒其他成员 |
-| `POST /swarm/api/create` | 以 lead 为父生一个代理（界面上没有入口，供调试或脚本） |
-| `POST /swarm/api/position` | 存一个节点的坐标（拖动松手时） |
-| `POST /swarm/api/camera` | 存这面画布的相机（缩放与平移） |
-| `POST /swarm/api/focus` | 记下当前看的是哪个会话（决定焦点环） |
-| `POST /swarm/api/ping` | 消掉某个成员的提醒圆点 |
-| `POST /swarm/api/read` | 标记已读 |
-| `POST /swarm/api/prune` | 清掉指向已消失会话的残留 |
-| `POST /swarm/api/interrupt` | 中断全部成员 |
-| `GET /swarm/api/roster` | 名册（调试用） |
-| `GET /swarm/api/ids` | 本工作区所有看板的 id 列表（调试用） |
-| `GET /swarm/api/team` | 内建的团队视图数据 |
-| `GET /swarm/api/log` | 最近若干条消息的平铺日志 |
-| `GET /swarm/api/diag` | 诊断：运行时类名、激活表、已知成员、提醒、唤醒额度 |
+| `GET /state?session=&wait=` | the whole board (members, groups, tags, unread, pings, live state); `wait=10` long-polls until something changes |
+| `POST /send` | the human posts into a group and wakes the other members |
+| `POST /create` | spawn an agent under `lead` (no UI for it; for scripts and debugging) |
+| `POST /select` | remember which group this session is viewing — the filter and auto-tagging read it; `group: ""` means *All chats* |
+| `POST /position` | store a node's coordinates on drag end |
+| `POST /arrange` | drop manual positions and return to automatic layout (`leave` keeps one) |
+| `POST /camera` | store the canvas camera (zoom and pan) |
+| `POST /focus` | record which conversation is focused (drives the focus ring) |
+| `POST /ping` | clear a member's magenta dot |
+| `POST /read` | mark read |
+| `POST /tag-confirm` | attach the message id to the tag row just written (called back by the client at the end of a turn) |
+| `POST /prune` | remove rows pointing at sessions that no longer exist |
+| `POST /interrupt` | interrupt every member |
+| `GET /roster` | the roster (debugging) |
+| `GET /ids` | every board id in this workspace (debugging) |
+| `GET /team` | data for the built-in team view |
+| `GET /log` | a flat log of the most recent messages |
+| `GET /diag` | diagnostics: runtime class, activation table, known members, pings, wake budget |
 
-## 限制
+## Limits
 
-- 界面用长轮询（`wait=10s`），不是流式推送；Host 侧有 350ms 的状态摘要轮询兜底，所以「谁在跑」这类不写盘的变化也能在一秒内到界面。
-- `steer` 只保证**下一步**能读到，不能打断正在走的工具调用——一条 `Start-Sleep 8` 仍然要睡完，只是在那之后第一个可读点交付。
-- 看板每会话一个 JSON 文件，适合单机；没有多进程锁。
-- 群聊里人类发的消息会逐成员唤醒，人数多时会同时开多轮模型调用。
-- 只对**新建**的蜂群会话生效；已存在的会话保持它创建时的插件版本。
-- 依赖 `subagents` / `agentPresets` / `agents` / `webServer` / `systemPrompt` / `tools` 六个 Host 服务；`engines.dsh` 锁 `^0.2.3-alpha.2`。
+- The view long-polls (`wait=10s`) rather than streaming; the Host also polls a 350ms status snapshot, so transient state like "who is running" still reaches the UI within a second.
+- `steer` only guarantees the **next step** sees it; it cannot interrupt a tool call already running. A `Start-Sleep 8` still sleeps to the end, and the message is delivered at the first readable point after it.
+- The board is one JSON file per session — fine on a single machine; there is no multi-process lock.
+- A human message in a group wakes every member, so a big group starts many model turns at once.
+- It applies to **new** swarm sessions only; an existing session keeps the plugin version it was created with.
+- Depends on six host services — `subagents`, `agentPresets`, `agents`, `webServer`, `systemPrompt`, `tools` — and pins `engines.dsh` to `^0.2.3-alpha.2`.
 
-## 配置
+## Configuration
 
-`cordis.patch.yml` 里 `dsh-swarm-mode` 的 `config.enabled`（默认 `true`）。并发与树深在 `preset-swarm` 的 `subagent` 行里改，改完需要开**新会话**生效。
+`config.enabled` on `dsh-swarm-mode` in `cordis.patch.yml` (default `true`). Concurrency and tree depth live on the `subagent` row of `preset-swarm`; changes there need a **new session** to take effect.
 
-| 键 | 默认 | 说明 |
-|---|---|---|
-| `enabled` | `true` | 关掉即整块板子下线。 |
-| `wakeLimit` | `0` | 同一对成员**每 60 秒**最多互相唤醒几次。`0` = 不限制。 |
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `true` | turn it off and the whole board goes away |
+| `wakeLimit` | `0` | how many times the **same pair** of members may wake each other per 60 seconds. `0` = unlimited |
 
-`wakeLimit` 是给运维的断路器，不是默认安全网。谁能找谁由通讯录决定（父、子、兄弟、
-以及被 `swarm_expose` 打开的人），投递口不再另判一次——两套规则打架时错的一方永远是更窄的那个。
-只有在真的看到两个节点互相回执、无限对喊时，才把它调成正数：超限后消息仍然入板，
-只是不再唤醒对方，投递结果里 `delivered: false` 会带上原因。它是速率不是总额，
-等一个窗口就恢复，所以不会像次数配额那样把一段正常的长期对话聊死。
+`wakeLimit` is an operator's circuit breaker, not a default safety net. Who may reach whom is decided by the address book (parent, children, siblings, and anyone opened by `swarm_expose`) — the delivery path does not re-judge it. When two rule sets disagree, the wrong one is always the narrower. Only set it to a positive number after you actually see two nodes acknowledging each other forever: past the limit the message still lands on the board, it just stops waking the other side, and the delivery result carries `delivered: false` with a reason. It is a rate, not a quota — the next window restores it, so it cannot quietly kill a long conversation.
 
+## License
+
+MIT. See [LICENSE](LICENSE).
