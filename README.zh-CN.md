@@ -89,7 +89,7 @@ DSH 的 Agent 本来就有循环，所以一个蜂群成员就是**可续跑的 
 
 | 工具 | 作用 |
 | --- | --- |
-| `swarm_create` | 生一个下级成员，返回 `{ id, role, groupId }`（名字在板内唯一，重名会得到 `researcher-2`） |
+| `swarm_create` | 生一个下级成员，返回 `{ id, role, groupId }`（名字在板内唯一，重名会得到 `researcher-2`）。`model` / `provider` / `reasoningEffort` 指定它的路由，不给就继承你自己的 |
 | `swarm_self` | 自己的 id / 名字 / 上级 / 下级 / 通讯录 / 所在群 |
 | `swarm_list_agents` | 整棵树 |
 | `swarm_tag` | 声明这一轮要投进哪些群。只写意图，不发送；回合结束时由中间层投递 |
@@ -99,8 +99,11 @@ DSH 的 Agent 本来就有循环，所以一个蜂群成员就是**可续跑的 
 | `swarm_remove` | 删掉一个叶子节点（`subtree: true` 可连子树），只有直接上级能删，运行中的拒绝 |
 | `swarm_set_avatar` | 决定自己戴什么脸（只能改自己）。`preset` 从十二个预设图案里选一个（钉住，改名不再换脸），`file` 本地图 ≤64KB 内联成 data URI，`url` 给 http(s) 链接；`clear: true` 复原成按 role 推 |
 | `swarm_rename` | 给自己改名（上级也能给下属改）；重名自动加 `-2`，运行中的不接 |
+| `swarm_set_model` | 给下面一个活着的成员换路由：`model` 写 `provider/model`（或 `provider` + 纯 id），另可给 `reasoningEffort`。只有祖先能调，改不了自己——自己的路由归操作员的模型选择器 |
 | `swarm_list_groups` | 自己所在的群与成员 |
 | `swarm_create_group` | 建群 |
+
+模型是运行时状态，不是板子上的行：这两个工具都不写 `board.json`。它们都以操作员的答复为前提——换路由花的是他的额度，也换掉了成员的能力，所以提示词要求智能体先问再动，只有操作员在那一轮里已经点名了某个模型才可以直接调。
 
 **没有一对一发送工具**，也没有"读某个群历史"的工具：成员之间靠 tag 与群，人类那一侧靠侧栏与 `/swarm/api/send`。`swarm_send` / `swarm_send_group_message` / `swarm_get_group_messages` 都删了，见 `HANDOVER.md` 6.33–6.34。
 投进来的消息以 `notice` 形态落进收件箱（`source.kind === 'swarm-mode'`），不是伪装成人说的话；转轮标题显示「蜂群消息」，正文开头带一行发送者与送达范围。

@@ -94,6 +94,15 @@ export const AGENT_TOOLS_TEXT = `
 对于任何你判断需要的任务，主动去利用蜂群协作，来实现在时间与 token 意义上高效率的任务处理。
 
 有时在开始前可以先问一句：更侧重节省 token，还是更侧重节省时间。
+
+## 模型
+
+\`swarm_create\` 可以带 \`model\`，直接给你新造出来的成员指定路由；\`swarm_set_model\` 换掉一个已有成员往后每一步用的模型。两者都由站在它上面的人代劳。
+
+**改之前先问操作员。** 换一个成员用的模型，花的是操作员的额度，也换掉了那个人的能力。除非这一轮里操作员已经明确说了要用哪个模型，否则把候选摆出来问一句——provider、模型、effort——得到答复再调。含糊地问「要不要换个模型」只会换来含糊的「随便」。这条对你自己也一样：你没法换自己的模型，想换就去问操作员，不要绕道让你的上级动手。
+
+可选范围用 \`list_subagent_models\` 查，别凭记忆报模型名。
+
 ## 你能触达谁
 
 你的通讯录里有你的上级、下级、同级，以及别人转交给你的成员。\`swarm_list_agents\` 打印的正是这份名单，发给名单之外的人会失败。要扩大某人的触达，用 \`swarm_expose\` 给出 \`to\` 和 \`members\`——你只能转交本就在自己通讯录里的成员。\`revoke: true\` 收回这些条目。
@@ -155,7 +164,7 @@ function registerSwarmTools(ctx) {
   /* create ---------------------------------------------------------------- */
   ctx.effect(() => ctx.tools.register(toolDef({
     name: 'swarm_create',
-    description: '在你名下诞生一个智能体。它加入名单、与你建立两人直连群，然后立刻按你给的指引开工。',
+    description: '在你名下诞生一个智能体。它加入名单、与你建立两人直连群，然后立刻按你给的指引开工。指定 model 之前先问操作员。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -164,6 +173,12 @@ function registerSwarmTools(ctx) {
         role: { type: 'string', description: '简短角色名，如 "researcher" 或 "coder"。名字在板内唯一；重名会拿回带后缀的（researcher-2）。'},
         guidance: { type: 'string', description: '这个智能体首先该做什么，用你自己的话说。'},
         name: { type: 'string', description: '可选句柄：小写字母、数字、连字符，最长 32。'},
+        model: {
+          type: 'string',
+          description: '新成员跑哪个模型，写成 provider/model（如 commandcode/deepseek/deepseek-v4.1-flash）。不给就继承你自己的。花钱的是操作员的额度：除非这一轮里用户已经点名要哪个模型，否则先问再填。',
+        },
+        provider: { type: 'string', description: '只给纯模型 id 时用来指明 provider；model 里已经带了斜杠就不用给。' },
+        reasoningEffort: { type: 'string', description: 'off / low / medium / high / xhigh / max。只在明确知道要哪一档时给。' },
       },
     },
     output: {
@@ -191,10 +206,15 @@ function registerSwarmTools(ctx) {
       // cleaned form matters as much as the unique one: this string is printed
       // in relay headers, so a control character here forges a header break.
       const role = uniqueRole(state, cleanName(args.role))
+      // Resolve the route before the spawn starts: a malformed model would
+      // otherwise leave a child running on the wrong budget while the caller
+      // reads an error.
+      const selection = selectionOf(args)
       const started = await ctx.subagents.startActivation({
         provider: 'spawn',
         label: role,
         ...(args.name === undefined ? {} : { name: args.name }),
+        ...(selection === undefined ? {} : { agentOptions: selection }),
         prompt: [{ type: 'text', text: args.guidance }],
         parent,
         agentPreset: SWARM_PRESET,
@@ -459,6 +479,101 @@ function registerSwarmTools(ctx) {
       return { id: node.id, name: next, previousName }
     },
   }), gate))
+
+  /* model ------------------------------------------------------------------ */
+  /**
+   * Which model a member's next steps run on.
+   *
+   * The host already owns this decision — `subagents.selectModel` records a
+   * complete choice for a durable child without touching the user's own defaults
+   * or the operator's model setting — so this tool only decides *who may ask*.
+   * It stays with the ancestors, the same rule rename follows, and never with the
+   * member itself: changing your own route from inside a turn would silently move
+   * the budget of work that is already under way. That is the operator's call, in
+   * the model picker.
+   *
+   * Nothing here writes to the board. A model is runtime state, not a row: the
+   * board is rewritten on every message, and a stale copy of a route would
+   * outlive the choice it claims to describe.
+   */
+  ctx.effect(() => ctx.tools.register(toolDef({
+    name: 'swarm_set_model',
+    description: '换掉一个成员往后每一步用的模型。只换你下面的成员，换不了你自己。改之前先征得操作员同意——用户没在本轮明确说要用哪个模型，就去问一句，得到答复再调。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['agent', 'model'],
+      properties: {
+        agent: { type: 'string', description: '改谁：id 或角色名。必须是你下面的成员。' },
+        model: {
+          type: 'string',
+          description: 'provider/model，例如 commandcode/deepseek/deepseek-v4.1-flash。只给纯模型 id 时另给 provider。',
+        },
+        provider: { type: 'string', description: '给了就把 model 当成纯模型 id，不再从斜杠处拆。' },
+        reasoningEffort: { type: 'string', description: 'off / low / medium / high / xhigh / max。不给则交给适配器默认。' },
+      },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'provider', 'model'],
+        properties: {
+          id: { type: 'string' },
+          provider: { type: 'string' },
+          model: { type: 'string' },
+          reasoningEffort: { type: 'string' },
+        },
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: `${value.id} now runs on ${value.provider}/${value.model}`
+          + (value.reasoningEffort === undefined ? '' : ` (effort ${value.reasoningEffort})`),
+      }],
+    },
+    isConcurrencySafe: () => false,
+    async execute(args, exec) {
+      const agent = exec.agent
+      if (agent === undefined) throw new Error('swarm_set_model requires a calling agent')
+      const state = guard(ctx, rootIdOf(agent)).state
+      const found = resolveTarget(state, args.agent)
+      if (found === undefined) throw new Error(`no agent matches ${JSON.stringify(args.agent)}`)
+      if (found.id === HUMAN_ID) throw new Error('the operator\'s seat runs on the operator\'s own model')
+      const node = state.agents.find((row) => keyOf(row.id) === keyOf(found.id))
+      if (node === undefined) throw new Error(`${found.id} is not on the board`)
+      if (!isAncestor(state, agent.id, node.id)) {
+        throw new Error(node.id === agent.id
+          ? 'this tool changes the model of a member below you; your own route is the operator\'s picker'
+          : `only someone above ${node.id} can change its model; you are not above it`)
+      }
+      const selection = selectionOf(args)
+      if (selection?.provider === undefined || selection.model === undefined) {
+        throw new Error('swarm_set_model needs a full route: pass model as provider/model, or provider plus a model id')
+      }
+      // Only a live member can be re-routed; a spent one has no next step to run.
+      if (liveAgent(ctx, node.id) === undefined) {
+        throw new Error(`${node.id} is not running, so it has no next step to re-route`)
+      }
+      const recorded = await ctx.subagents.selectModel(
+        node.id,
+        selection,
+        { kind: 'ancestor', agent },
+        exec.signal,
+      )
+      const chosen = recorded ?? selection
+      exec.deferContext(noteText(
+        `${node.id} (${node.role}) now runs on ${chosen.provider}/${chosen.model}`
+        + (chosen.reasoningEffort === undefined ? '' : ` at effort ${chosen.reasoningEffort}`) + '.',
+      ))
+      return {
+        id: node.id,
+        provider: chosen.provider,
+        model: chosen.model,
+        ...(chosen.reasoningEffort === undefined ? {} : { reasoningEffort: chosen.reasoningEffort }),
+      }
+    },
+  }), gate))
+
   /**
    * The face of a node, when none of the twelve marks fits.
    *
@@ -1063,6 +1178,45 @@ function resolveTarget(state, raw) {
   const byRole = state.agents.find((agent) => agent.role === raw)
   if (byRole !== undefined) return { id: byRole.id }
   return undefined
+}
+
+/**
+ * The route a caller asked a member to run on.
+ *
+ * Returns nothing when no part of a route was named — that is how a caller says
+ * "inherit whatever I am running on", and the host fills a child's options from
+ * the parent's live selection, so an undefined answer here leaves the behaviour
+ * that existed before this option did.
+ *
+ * `model` may carry the whole route, `commandcode/deepseek/deepseek-v4.1-flash`,
+ * because that is exactly how the operator's own model picker prints a model and
+ * how `list_subagent_models` reports one. An explicit `provider` wins and leaves
+ * `model` alone, so a bare id from the catalog still works.
+ *
+ * The split takes the **first** slash: model ids of their own contain slashes
+ * (`deepseek/deepseek-v4.1-flash`), which is why this cannot be handed to the
+ * host unresolved.
+ */
+function selectionOf(args) {
+  const provider = typeof args.provider === 'string' ? args.provider.trim() : ''
+  const rawModel = typeof args.model === 'string' ? args.model.trim() : ''
+  const effort = typeof args.reasoningEffort === 'string' ? args.reasoningEffort.trim() : ''
+  if (provider === '' && rawModel === '' && effort === '') return undefined
+  if (provider !== '' && rawModel === '') {
+    throw new Error(`provider "${provider}" came without a model; both are needed to pin a route`)
+  }
+  const tail = effort === '' ? {} : { reasoningEffort: effort }
+  // An effort on its own is a complete answer for a *new* child: the host fills
+  // provider and model from the parent, then keeps the effort because neither of
+  // them moved. It is not one for an existing child, whose recorded route has to
+  // be restated in full — `swarm_set_model` requires `model` for that reason.
+  if (rawModel === '') return { ...tail }
+  if (provider !== '') return { provider, model: rawModel, ...tail }
+  const cut = rawModel.indexOf('/')
+  if (cut <= 0 || cut === rawModel.length - 1) {
+    throw new Error(`"${rawModel}" names no provider; write it as provider/model, or pass provider separately`)
+  }
+  return { provider: rawModel.slice(0, cut), model: rawModel.slice(cut + 1), ...tail }
 }
 
 /* ------------------------------------------------------------------- http -- */

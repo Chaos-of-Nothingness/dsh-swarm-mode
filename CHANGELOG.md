@@ -2,6 +2,20 @@
 
 格式照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；版本号用 `MAJOR.MINOR.PATCH`，当前处于 `0.x`，破坏性改动会写在 `Changed` 里而不升主版本。
 
+## [0.1.2] — 子成员的模型
+
+### Added
+
+- `swarm_create` 接受 `model` / `provider` / `reasoningEffort`，新建的成员直接跑在指定路由上。走的是宿主 `startActivation` 的 `agentOptions`，创建时就做目录校验，模型不在 catalog 里会立刻失败而不是等孩子跑起来才报。
+- `swarm_set_model`：给下面一个活着的成员换路由。只有祖先能调，改不了自己——自己的模型归操作员的模型选择器。底层是 `subagents.selectModel`，`authority` 用 `{ kind: 'ancestor', agent }`；宿主会校验调用者确实在目标的创建祖先链上，且不能是目标本身。
+- `model` 参数接受 `provider/model` 复合写法，比如 `commandcode/deepseek/deepseek-v4.1-flash`——那是操作员自己的模型选择器打印的形式，也是 `list_subagent_models` 报的形式。拆分只切**第一个**斜杠，因为模型 id 自己就带斜杠（`deepseek/deepseek-v4.1-flash`）；给 `provider` 时 `model` 保持原样，纯 id 也能用。
+
+### 说明
+
+- 两个工具都不写 `board.json`。模型是运行时状态，板子是每次发消息都重写的 JSON 文件，把路由存进去只会留下一个比它描述的决策活得更久的陈旧副本。
+- 换 provider 或 model 却没给 `reasoningEffort` 时，宿主会丢掉从父节点继承的 effort（`resolveChildAgentOptions` 里那段 `delete resolved.reasoningEffort`），因为按父的档位去配一个陌生模型多半对不上。
+- 提示词（`AGENT_TOOLS_TEXT`）新增「模型」一节：换路由花的是操作员的额度，除非他在这一轮里明确点名了模型，否则先把候选摆出来问一句再调。
+
 ## [0.1.1] — 兼容 DSH 0.3.0
 
 ### Fixed

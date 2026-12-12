@@ -84,7 +84,7 @@ Twelve tools are registered, all gated with `when: ({ agent }) => preset === 'sw
 
 | Tool | What it does |
 | --- | --- |
-| `swarm_create` | spawn a child member, returns `{ id, role, groupId }` (names are unique per board; a clash becomes `researcher-2`) |
+| `swarm_create` | spawn a child member, returns `{ id, role, groupId }` (names are unique per board; a clash becomes `researcher-2`). `model`/`provider`/`reasoningEffort` pick the child's route; omit them and it inherits yours |
 | `swarm_self` | your id, name, parent, children, address book, groups |
 | `swarm_list_agents` | the whole tree |
 | `swarm_tag` | declare which groups this turn goes to. Intent only — the delivery layer sends it at the end of the turn |
@@ -94,8 +94,11 @@ Twelve tools are registered, all gated with `when: ({ agent }) => preset === 'sw
 | `swarm_remove` | delete a leaf (`subtree: true` takes the subtree); only the direct parent may, and never while it runs |
 | `swarm_set_avatar` | choose your own face (yourself only): `preset` picks one of twelve glyphs and pins it, `file` inlines a local image ≤64KB as a data URI, `url` takes an http(s) link, `clear: true` falls back to the role-derived glyph |
 | `swarm_rename` | rename yourself (or a descendant, if you are its parent); duplicates get `-2`, running members are left alone |
+| `swarm_set_model` | re-route a live member below you: `model` as `provider/model` (or `provider` + bare id) plus optional `reasoningEffort`. Ancestors only, never yourself — your own route belongs to the operator's picker |
 | `swarm_list_groups` | your groups and their members |
 | `swarm_create_group` | create a group |
+
+A model is a runtime choice, not a board row: neither tool writes to `board.json`. Both are gated on the operator's answer — a route spends their quota and swaps out a member's capability, so the prompt tells the agent to ask before spending it, and only skips the question when the operator already named a model in that turn.
 
 There is **no one-to-one send tool and no "read a group's history" tool**: members talk through tags and groups, and the human side goes through the sidebar and `/swarm/api/send`. `swarm_send`, `swarm_send_group_message` and `swarm_get_group_messages` were removed.
 
