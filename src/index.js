@@ -550,10 +550,10 @@ function registerSwarmTools(ctx) {
       if (selection?.provider === undefined || selection.model === undefined) {
         throw new Error('swarm_set_model needs a full route: pass model as provider/model, or provider plus a model id')
       }
-      // Only a live member can be re-routed; a spent one has no next step to run.
-      if (liveAgent(ctx, node.id) === undefined) {
-        throw new Error(`${node.id} is not running, so it has no next step to re-route`)
-      }
+      // A sleeping member is re-routed too: the host restores it for maintenance
+      // only — no capacity slot, no lifecycle event, no admitted input — records
+      // the choice and closes it again, so the route is already right when it
+      // next wakes. No `liveAgent` gate here for that reason.
       const recorded = await ctx.subagents.selectModel(
         node.id,
         selection,
