@@ -2,6 +2,14 @@
 
 格式照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；版本号用 `MAJOR.MINOR.PATCH`，当前处于 `0.x`，破坏性改动会写在 `Changed` 里而不升主版本。
 
+## [0.1.1] — 兼容 DSH 0.3.0
+
+### Fixed
+
+- `engines.dsh` 从 `^0.2.3-alpha.2` 放宽为 `>=0.2.3-alpha.2 <0.4.0`。DSH 0.3.0-rc.1 把插件加载收紧成硬校验：`^0.2.3-alpha.2` 的上界是 `<0.3.0`（预发布参与比较后实际是 `<0.3.0-0`），于是 0.3.0-rc.1 被判为 `incompatible-version` 并拒绝安装/加载。新的区间同时覆盖 0.2.3、0.3.0 的预发布与正式版。
+
+0.3.0-rc.1 上的实测：临时 profile 从 npm 装 0.1.0 被拒（`requirements {"engines.dsh":"^0.2.3-alpha.2"}`），改区间后同一 profile 装上并启动，`/swarm/api/state`、`/diag`、`/roster` 均正常返回，`/diag` 里 `hasManager`、`watching`、`turnWatch.watched` 全部为真；客户端 bundle 仍在 `plugins/??dsh-swarm-mode/client.js` 列表里，`conversation.chat.turnTail`、`conversation.chat.user.before`、`conversation.chat.assistant-actions` 三个插槽也都在 0.3.0-rc.1 的槽位表里。
+
 ## [0.1.0] — 首个公开版本
 
 第一个可以装给别人用的版本。核心是两件事：给代理一个"生"和一个"说"，然后把它们记成一张图和几间群聊。

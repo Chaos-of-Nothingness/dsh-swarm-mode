@@ -1,6 +1,6 @@
 {
   "name": "dsh-swarm-mode",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "MIT",
   "keywords": [
     "dsh-plugin",
@@ -42,7 +42,7 @@
     "LICENSE"
   ],
   "engines": {
-    "dsh": "^0.2.3-alpha.2"
+    "dsh": ">=0.2.3-alpha.2 <0.4.0"
   },
   "dsh": {
     "bundle": {
@@ -57,6 +57,8 @@
     }
   }
 }
+
+
 
 
 
