@@ -218,6 +218,10 @@ export function blankState(workspaceId) {
     unread: {},
     // Address-book grants: a parent hands its own peers to one of its children.
     expose: [],
+    // `cut[memberKey] = [agentId...]` — contacts this member removed from its
+    // own address book. One-sided on purpose: the other side's book still has
+    // them, and nothing here reaches across to edit it.
+    cut: {},
     positions: {},
     camera: null,
     // Per-field revisions. The camera and each node position are independent
@@ -412,6 +416,10 @@ export function normalizeState(state, key) {
   if (!Array.isArray(state.tags)) state.tags = []
   if (state.tagPending === null || typeof state.tagPending !== 'object') state.tagPending = {}
   if (state.unread === null || typeof state.unread !== 'object') state.unread = {}
+  // Boards written before `swarm_remove_contact` existed have no cut list at
+  // all; an array or a string there would make `addressBook` throw on every
+  // read, so anything that is not a plain object becomes an empty one.
+  if (state.cut === null || typeof state.cut !== 'object' || Array.isArray(state.cut)) state.cut = {}
   // Boards written by every build before this one carry a transcript and a
   // seen-watermark per member. Neither is read any more; dropping them here is
   // what actually takes the bytes off a user's disk, since the next save writes
@@ -794,6 +802,16 @@ export function addressBook(state, id) {
     if (group.memberIds.length !== 2) continue
     const other = group.memberIds.find((member) => member !== id)
     if (other !== undefined && !book.has(other)) book.set(other, 'linked')
+  }
+  // Contacts this member removed are hidden from this book and nobody else's.
+  // The filter runs last so a relation that still exists on the board (a parent
+  // link, a direct line) does not quietly put the name back.
+  const cut = state.cut?.[keyOf(id)]
+  if (Array.isArray(cut) && cut.length > 0) {
+    const gone = new Set(cut.map(keyOf))
+    for (const key of [...book.keys()]) {
+      if (keyOf(key) !== keyOf(id) && gone.has(keyOf(key))) book.delete(key)
+    }
   }
   return book
 }

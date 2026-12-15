@@ -78,9 +78,9 @@ A draggable splitter sits between the two middle halves (7px, `col-resize`, defa
 
 ## The model side
 
-Swarm sessions carry one extra system-prompt section (`plugin:swarm-mode`, ~1.1k characters, seven parts): the role, the two primitives, proactive collaboration, who you can reach, etiquette, what happens after context compaction, and how to wake someone. The two load-bearing sentences are *"your reply is not delivered anywhere on its own — to put this turn in a group, call `swarm_tag` once before you write it"* and *"never acknowledge an acknowledgement"*. The first decides whether an agent speaks at all; the second keeps two agents from confirming each other into silence. `swarm_tag` records intent only; at the end of the turn the delivery layer posts the turn's text into those groups and wakes the other members. The section is injected **only into swarm sessions** — decided by the session's preset, not by the tool layer.
+Swarm sessions carry one extra system-prompt section (`plugin:swarm-mode`, ~1.6k characters, eight parts): the role, the two primitives, proactive collaboration, model routing, who you can reach, etiquette, what happens after context compaction, and how to wake someone. The two load-bearing sentences are *"your reply is not delivered anywhere on its own — to put this turn in a group, call `swarm_tag` once before you write it"* and *"never acknowledge an acknowledgement"*. The first decides whether an agent speaks at all; the second keeps two agents from confirming each other into silence. `swarm_tag` records intent only; at the end of the turn the delivery layer posts the turn's text into those groups and wakes the other members. The section is injected **only into swarm sessions** — decided by the session's preset, not by the tool layer.
 
-Twelve tools are registered, all gated with `when: ({ agent }) => preset === 'swarm'`; elsewhere they neither show nor run:
+Fifteen tools are registered, all gated with `when: ({ agent }) => preset === 'swarm'`; elsewhere they neither show nor run:
 
 | Tool | What it does |
 | --- | --- |
@@ -97,6 +97,8 @@ Twelve tools are registered, all gated with `when: ({ agent }) => preset === 'sw
 | `swarm_set_model` | re-route a live member below you: `model` as `provider/model` (or `provider` + bare id) plus optional `reasoningEffort`. Ancestors only, never yourself — your own route belongs to the operator's picker |
 | `swarm_list_groups` | your groups and their members |
 | `swarm_create_group` | create a group |
+| `swarm_leave_group` | walk out of a group on your own terms — nobody has to agree. Its messages stop reaching you; a group left with fewer than two members dissolves |
+| `swarm_remove_contact` | remove someone from your own address book, one-sided: they still see you, you no longer see them and cannot hand them on. Only a fresh hand-over brings them back |
 
 A model is a runtime choice, not a board row: neither tool writes to `board.json`. Both are gated on the operator's answer — a route spends their quota and swaps out a member's capability, so the prompt tells the agent to ask before spending it, and only skips the question when the operator already named a model in that turn.
 

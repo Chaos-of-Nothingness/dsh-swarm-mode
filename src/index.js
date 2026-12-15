@@ -111,6 +111,8 @@ export const AGENT_TOOLS_TEXT = `
 
 你的通讯录里有你的上级、下级、同级，以及别人转交给你的成员。\`swarm_list_agents\` 打印的正是这份名单，发给名单之外的人会失败。要扩大某人的触达，用 \`swarm_expose\` 给出 \`to\` 和 \`members\`——你只能转交本就在自己通讯录里的成员。\`revoke: true\` 收回这些条目。
 
+不想再待在某个群里，用 \`swarm_leave_group\` 自己走出去；不想再看到某个人，用 \`swarm_remove_contact\` 把他从你的通讯录里删掉。这两件都是单方面的事：不用问过谁，不用等谁同意，也不用谁点头。
+
 ## 礼仪
 
 消息从哪个群来，就在哪个群里回答。协调要短；把活写进消息，不要写成旁白。能直接问同级，就不要绕道人类。
@@ -810,10 +812,68 @@ function registerSwarmTools(ctx) {
         else merged.add(id)
       }
       grant.ids = [...merged]
+      if (!revoke) {
+        // A fresh hand-over is a new introduction. If the recipient had removed
+        // this member from its own book, the removal no longer holds — that is
+        // the only way back in, and it takes somebody else acting on purpose.
+        const key = keyOf(to.id)
+        const cut = Array.isArray(state.cut?.[key]) ? state.cut[key] : []
+        if (cut.length > 0) {
+          const lifted = new Set(ids.map(keyOf))
+          const kept = cut.filter((id) => !lifted.has(keyOf(id)))
+          if (kept.length === 0) delete state.cut[key]
+          else state.cut[key] = kept
+        }
+      }
       const left = grant.ids.slice()
       if (grant.ids.length === 0) state.expose = state.expose.filter((row) => row !== grant)
       saveState(state)
       return { exposed: left, revoked: revoke }
+    },
+  }), gate))
+
+  ctx.effect(() => ctx.tools.register(toolDef({
+    name: 'swarm_remove_contact',
+    description: '单方面把某个人从你的通讯录里删掉。对方不受影响，仍然看得到你，也仍然找得到你；你这边不再有他，也再不能把他转交给别人。'
+      + '删掉之后他不会自己回来——除非以后又有人把他交到你手里。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['agent'],
+      properties: {
+        agent: { type: 'string', description: '要删掉的联系人：id 或角色名。' },
+      },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'removed'],
+        properties: { id: { type: 'string' }, removed: { type: 'boolean' } },
+      },
+      render: (_args, value) => [{ type: 'text', text: `removed ${value.id} from your address book` }],
+    },
+    isConcurrencySafe: () => false,
+    execute(args, exec) {
+      const agent = exec.agent
+      if (agent === undefined) throw new Error('swarm_remove_contact requires a calling agent')
+      const state = guard(ctx, rootIdOf(agent)).state
+      const target = resolveTarget(state, args.agent)
+      if (target === undefined) throw new Error(`no agent matches ${JSON.stringify(args.agent)}`)
+      if (target.id === agent.id) throw new Error('an agent cannot remove itself from its own address book')
+      // Membership is checked against the book as it stands, not against the
+      // tree: a sibling or a transferred member can be in it, and a name that is
+      // not there has nothing to delete — saying so beats a silent no-op.
+      const mine = keyOf(agent.id)
+      const book = addressBook(state, agent.id)
+      const present = [...book.keys()].some((key) => keyOf(key) === keyOf(target.id))
+      if (!present) throw new Error(`${target.id} is not in your address book`)
+      const cut = state.cut !== null && typeof state.cut === 'object' && !Array.isArray(state.cut) ? state.cut : (state.cut = {})
+      const list = new Set(Array.isArray(cut[mine]) ? cut[mine] : [])
+      list.add(target.id)
+      cut[mine] = [...list]
+      saveState(state)
+      return { id: target.id, removed: true }
     },
   }), gate))
 
@@ -956,6 +1016,12 @@ function registerSwarmTools(ctx) {
       if (Array.isArray(state.expose)) {
         state.expose = state.expose.filter((grant) => !dead(grant?.byId) && !dead(grant?.toId))
       }
+      if (state.cut !== null && typeof state.cut === 'object' && !Array.isArray(state.cut)) {
+        for (const key of Object.keys(state.cut)) {
+          if (dead(key)) delete state.cut[key]
+          else state.cut[key] = (Array.isArray(state.cut[key]) ? state.cut[key] : []).filter((id) => !dead(id))
+        }
+      }
       // Groups with one member left are not groups; drop them rather than leave a
       // room nobody can be in.
       const dropped = new Set()
@@ -1040,6 +1106,75 @@ function registerSwarmTools(ctx) {
       state.groups.push(group)
       saveState(state)
       return { groupId: group.id }
+    },
+  }), gate))
+
+  ctx.effect(() => ctx.tools.register(toolDef({
+    name: 'swarm_leave_group',
+    description: '单方面退出一个群：不用别人同意，也不用谁点头。退出后你不再是这个群的成员，收不到它的消息，也看不到它；'
+      + '只剩不到两个人的群会随之解散。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['group'],
+      properties: {
+        group: { type: 'string', description: '群 id。' },
+      },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['groupId', 'left', 'dissolved'],
+        properties: {
+          groupId: { type: 'string' },
+          left: { type: 'boolean' },
+          dissolved: { type: 'boolean' },
+        },
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: value.dissolved ? `left ${value.groupId} · the group dissolved` : `left ${value.groupId}`,
+      }],
+    },
+    isConcurrencySafe: () => false,
+    execute(args, exec) {
+      const agent = exec.agent
+      if (agent === undefined) throw new Error('swarm_leave_group requires a calling agent')
+      const state = guard(ctx, rootIdOf(agent)).state
+      const group = state.groups.find((row) => row.id === args.group)
+      if (group === undefined) throw new Error(`no group ${JSON.stringify(args.group)}`)
+      const mine = keyOf(agent.id)
+      if (!group.memberIds.some((member) => keyOf(member) === mine)) {
+        throw new Error(`you are not a member of ${group.id}`)
+      }
+      group.memberIds = group.memberIds.filter((member) => keyOf(member) !== mine)
+      // A room of one is nobody's room: the same rule that drops a group when
+      // its last other member is removed applies to the member who walks out.
+      const dissolved = group.memberIds.length < 2
+      if (dissolved) {
+        state.groups = state.groups.filter((row) => row.id !== group.id)
+        if (state.unread !== null && typeof state.unread === 'object') delete state.unread[group.id]
+        if (Array.isArray(state.pending)) {
+          state.pending = state.pending.filter((row) => String(row?.groupId) !== group.id)
+        }
+      } else {
+        const row = state.unread?.[group.id]
+        if (row !== null && typeof row === 'object') delete row[mine]
+        if (Array.isArray(state.pending)) {
+          state.pending = state.pending.filter((row) => !(String(row?.groupId) === group.id && keyOf(row?.to) === mine))
+        }
+      }
+      // A tag that named this group is spent: the reply is written after the
+      // tool call returns, and by then this member is no longer in the room.
+      const tagKey = keyOf(agent.id)
+      const tag = state.tagPending?.[tagKey]
+      if (tag !== undefined && Array.isArray(tag.groups)) {
+        tag.groups = tag.groups.filter((id) => id !== group.id)
+        if (tag.groups.length === 0) delete state.tagPending[tagKey]
+      }
+      saveState(state)
+      return { groupId: group.id, left: true, dissolved }
     },
   }), gate))
 
@@ -1580,6 +1715,13 @@ function prune(ctx, state) {
   for (const key of Object.keys(state.selection)) if (gone.has(keyOf(key))) delete state.selection[key]
   state.tagPending = state.tagPending ?? {}
   for (const key of Object.keys(state.tagPending)) if (gone.has(keyOf(key))) delete state.tagPending[key]
+  // Cuts are keyed by member and name a target; a member that left takes its
+  // own list with it, and its id is dropped from every list that still names it.
+  state.cut = state.cut !== null && typeof state.cut === 'object' && !Array.isArray(state.cut) ? state.cut : {}
+  for (const key of Object.keys(state.cut)) {
+    if (gone.has(keyOf(key))) delete state.cut[key]
+    else state.cut[key] = (Array.isArray(state.cut[key]) ? state.cut[key] : []).filter((id) => !gone.has(keyOf(id)))
+  }
   return gone.size
 }
 

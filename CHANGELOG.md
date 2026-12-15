@@ -2,6 +2,19 @@
 
 格式照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；版本号用 `MAJOR.MINOR.PATCH`，当前处于 `0.x`，破坏性改动会写在 `Changed` 里而不升主版本。
 
+## [0.1.3] — 退群与删联系人
+
+### Added
+
+- `swarm_leave_group`：单方面退出一个群。不用谁同意，也不用谁批准；把自己从 `memberIds` 里拿掉，清掉自己在这个群里的未读、发给自己的待办箭头，这一轮刚打给它的 tag 意图也一起撤掉。剩下不到两个人的群随之解散（跟 `swarm_remove` 的规则一致），它名下的 unread / pending 一起清掉。
+- `swarm_remove_contact`：单方面把某个人从自己的通讯录里删掉。记在 `state.cut[memberKey]` 上，`addressBook` 最后一步按它过滤（`canKnow` 跟着变），所以父子、同级、直接群这些关系都还在，但名字不再出现在名单里，也不能再转交。删自己、删不在通讯录里的人都会被拒。
+- 提示词「你能触达谁」一节补了两句：想退群找 `swarm_leave_group`，想删联系人找 `swarm_remove_contact`；两件都是单方面的事。
+
+### 说明
+
+- 删除是单方面的：对方那边照旧看得到你、找得到你。唯一能让他回来的是**别人**用 `swarm_expose` 再把他交到你手里（重新引入会从 `cut` 里拿掉这个 id）；`revoke` 不算。
+- `swarm_remove` 与 `/prune` 在清成员时顺手清理 `cut`：自己的列表随人走，指向它的 id 从别人的列表里摘掉；`normalizeState` 把空缺或非法的 `cut` 归一成 `{}`。
+
 ## [0.1.2] — 子成员的模型
 
 ### Added
