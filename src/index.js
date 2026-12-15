@@ -111,7 +111,7 @@ export const AGENT_TOOLS_TEXT = `
 
 你的通讯录里有你的上级、下级、同级，以及别人转交给你的成员。\`swarm_list_agents\` 打印的正是这份名单，发给名单之外的人会失败。要扩大某人的触达，用 \`swarm_expose\` 给出 \`to\` 和 \`members\`——你只能转交本就在自己通讯录里的成员。\`revoke: true\` 收回这些条目。
 
-不想再待在某个群里，用 \`swarm_leave_group\` 自己走出去；不想再看到某个人，用 \`swarm_remove_contact\` 把他从你的通讯录里删掉。这两件都是单方面的事：不用问过谁，不用等谁同意，也不用谁点头。
+不想再待在某个群里，用 \`swarm_leave_group\` 自己走出去；不想再看到某个人，用 \`swarm_remove_contact\` 把他从你的通讯录里删掉。删是双向的：你这边没有他了，他那边的通讯录里也没有你了。父子、同级这类属于默认的通讯录配置，但只要节点想删，照样删得掉。退群是单方面的事，不用问过谁，不用等谁同意，也不用谁点头。
 
 ## 礼仪
 
@@ -813,16 +813,24 @@ function registerSwarmTools(ctx) {
       }
       grant.ids = [...merged]
       if (!revoke) {
-        // A fresh hand-over is a new introduction. If the recipient had removed
-        // this member from its own book, the removal no longer holds — that is
-        // the only way back in, and it takes somebody else acting on purpose.
+        // A fresh hand-over is a new introduction: it lifts the cut on both
+        // sides, because a removal was both ways. That is the only way back in,
+        // and it takes somebody else acting on purpose.
         const key = keyOf(to.id)
+        const lifted = new Set(ids.map(keyOf))
         const cut = Array.isArray(state.cut?.[key]) ? state.cut[key] : []
         if (cut.length > 0) {
-          const lifted = new Set(ids.map(keyOf))
           const kept = cut.filter((id) => !lifted.has(keyOf(id)))
           if (kept.length === 0) delete state.cut[key]
           else state.cut[key] = kept
+        }
+        for (const id of ids) {
+          const otherKey = keyOf(id)
+          const list = state.cut?.[otherKey]
+          if (!Array.isArray(list) || list.length === 0) continue
+          const kept = list.filter((entry) => keyOf(entry) !== key)
+          if (kept.length === 0) delete state.cut[otherKey]
+          else state.cut[otherKey] = kept
         }
       }
       const left = grant.ids.slice()
@@ -834,8 +842,8 @@ function registerSwarmTools(ctx) {
 
   ctx.effect(() => ctx.tools.register(toolDef({
     name: 'swarm_remove_contact',
-    description: '单方面把某个人从你的通讯录里删掉。对方不受影响，仍然看得到你，也仍然找得到你；你这边不再有他，也再不能把他转交给别人。'
-      + '删掉之后他不会自己回来——除非以后又有人把他交到你手里。',
+    description: '把某个人从通讯录里删掉，双向的：你这边不再有他，他那边也不再有你。父子、同级这类默认就在通讯录里的条目照样删得掉。'
+      + '删掉之后你不能再把他转交给别人；想再联系上，只能等谁重新把他交到你手里。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -860,7 +868,7 @@ function registerSwarmTools(ctx) {
       const state = guard(ctx, rootIdOf(agent)).state
       const target = resolveTarget(state, args.agent)
       if (target === undefined) throw new Error(`no agent matches ${JSON.stringify(args.agent)}`)
-      if (target.id === agent.id) throw new Error('an agent cannot remove itself from its own address book')
+      if (keyOf(target.id) === keyOf(agent.id)) throw new Error('an agent cannot remove itself from its own address book')
       // Membership is checked against the book as it stands, not against the
       // tree: a sibling or a transferred member can be in it, and a name that is
       // not there has nothing to delete — saying so beats a silent no-op.
@@ -869,9 +877,18 @@ function registerSwarmTools(ctx) {
       const present = [...book.keys()].some((key) => keyOf(key) === keyOf(target.id))
       if (!present) throw new Error(`${target.id} is not in your address book`)
       const cut = state.cut !== null && typeof state.cut === 'object' && !Array.isArray(state.cut) ? state.cut : (state.cut = {})
-      const list = new Set(Array.isArray(cut[mine]) ? cut[mine] : [])
-      list.add(target.id)
-      cut[mine] = [...list]
+      const mineList = new Set(Array.isArray(cut[mine]) ? cut[mine] : [])
+      mineList.add(keyOf(target.id))
+      cut[mine] = [...mineList]
+      // Both ways: the other book loses the caller too. The human is the
+      // operator and their book is the whole roster, so there is no entry to
+      // take off that side — the caller's own book is where the removal shows.
+      if (keyOf(target.id) !== HUMAN_ID) {
+        const theirKey = keyOf(target.id)
+        const theirList = new Set(Array.isArray(cut[theirKey]) ? cut[theirKey] : [])
+        theirList.add(mine)
+        cut[theirKey] = [...theirList]
+      }
       saveState(state)
       return { id: target.id, removed: true }
     },

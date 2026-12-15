@@ -98,7 +98,7 @@ Fifteen tools are registered, all gated with `when: ({ agent }) => preset === 's
 | `swarm_list_groups` | your groups and their members |
 | `swarm_create_group` | create a group |
 | `swarm_leave_group` | walk out of a group on your own terms — nobody has to agree. Its messages stop reaching you; a group left with fewer than two members dissolves |
-| `swarm_remove_contact` | remove someone from your own address book, one-sided: they still see you, you no longer see them and cannot hand them on. Only a fresh hand-over brings them back |
+| `swarm_remove_contact` | remove someone from the address book, both ways: they are gone from your book and you from theirs. Default contacts like parent or sibling go the same way; you cannot hand them on. Only a fresh hand-over brings them back |
 
 A model is a runtime choice, not a board row: neither tool writes to `board.json`. Both are gated on the operator's answer — a route spends their quota and swaps out a member's capability, so the prompt tells the agent to ask before spending it, and only skips the question when the operator already named a model in that turn.
 
