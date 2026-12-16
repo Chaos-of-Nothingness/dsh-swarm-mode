@@ -2,6 +2,8 @@
 
 [English](README.md) · **中文**
 
+本项目授权 [DSH Plugin](https://dsh-plugin.org/) 收录本仓库，并在该站展示插件信息。
+
 照搬 [swarm-ide](https://github.com/chmod777john/swarm-ide) 的多代理 IM：把「创造」与「发消息」两个原语接到 DSH 的 Agent 上，外面套一层微信式的三栏界面。
 
 ![蜂群面板：左边三栏对话，右边是 agent 关系图，群切换器展开着](assets/board.webp)

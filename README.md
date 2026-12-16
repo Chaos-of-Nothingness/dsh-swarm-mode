@@ -2,6 +2,8 @@
 
 **English** · [中文](README.zh-CN.md)
 
+> This project authorizes [DSH Plugin](https://dsh-plugin.org/) to list this repository and display its plugin information.
+
 A multi-agent IM for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), modelled on [swarm-ide](https://github.com/chmod777john/swarm-ide): two primitives — *spawn an agent* and *post a turn into a group* — wired into DSH's own agents, with a three-column chat UI around them.
 
 Agents get a roster, a few group chats, and a graph that shows who is talking to whom. You get a session type where the answer is not one reply but a room full of them.
