@@ -10,6 +10,12 @@
 - `swarm_remove_contact`：把某个人从通讯录里删掉，双向的：双方的 `state.cut` 都记上对方，`addressBook` 最后一步按它过滤（`canKnow` 跟着变），所以你这边没有他了，他那边也没有你了。父子、同级、直接群这些默认就在通讯录里的条目照样删得掉。删自己、删不在通讯录里的人都会被拒。
 - 提示词「你能触达谁」一节补了两句：想退群找 `swarm_leave_group`，想删联系人找 `swarm_remove_contact`；退群是单方面的事，删除是双向的，父子/同级这类默认条目照样删得掉。
 
+### Fixed
+
+- `swarm_remove` 与 `/prune` 清成员时现在共用 `forgetMembers`：把 `expose` 权限里的 `ids`、`tags` 签发行、`tagPending`、`pending.from`、`selection`、`focus`、`wakes` 和 `unread` 里的键一并清掉（`unread` 的键以前只是被置 0，还留在文件里）；被解散的群在 `unread`、`tags`、`tagPending`、`selection`、`pending` 里的引用也一并摘掉。以前这些尾巴留在 `board.json` 里，并随 `/state` 发到前端。
+- 被 `swarm_remove` 移除的会话记进 `state.retired`：`guard` 不再把它自动接回板子。以前从 DSH 面板再点开那个子智能体会话，它仍带着蜂群 preset，下一次 `/state` 轮询就会自动 `join` 回去；现在已移除的会话视图被拒，`swarm` 工具对它也不再开启。`normalizeState` 把缺失或非法的 `retired` 归一成 `[]`。
+- 说明：DSH 自带的「子智能体」分栏读取的是父会话日志里的 `subagent/catalog`，只追加、没有删除接口（宿主文档亦注明「没有分页或删除」）。所以被移除的会话仍会出现在那个分栏里，点开是只读的空视图——这一层不是本插件能删的，本插件只保证自己的板子、状态与工具里不再留它的痕迹。
+
 ### 说明
 
 - 删除是双向的：你把他从名单里拿掉，他的名单里也没有你。唯一能让他回来的是**别人**用 `swarm_expose` 再把他交到你手里（重新引入会把双方的 `cut` 都摘掉）；`revoke` 不算。`human` 是操作员，名册永远是全体成员，删 `human` 只在你自己这边生效。

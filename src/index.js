@@ -56,11 +56,11 @@ import {
   addressBook,
   canKnow,
   unreadFor,
-  clearUnread,
   markSeen,
   turnWatch,
   liveAgent,
-  pruneUnread,
+  forgetMembers,
+  isRetired,
   sweepLegacyBoards,
 } from './board.js'
 
@@ -158,12 +158,26 @@ function swarmOf(ctx, agent) {
   }
 }
 
+/**
+ * A member `swarm_remove` took off the board. Its DSH conversation can still
+ * be opened (the host's subagent catalog is append-only), and it still carries
+ * the swarm preset — but it is not a member any more, so its tools stay off
+ * and the auto-join in `guard` must not put it back on the board.
+ */
+function isRetiredAgent(ctx, agent) {
+  try {
+    return isRetired(loadState(ctx.subagents.rootOf(agent).id), agent.id)
+  } catch {
+    return false
+  }
+}
+
 function toolDef(def) {
   return def
 }
 
 function registerSwarmTools(ctx) {
-  const gate = { when: ({ agent }) => swarmOf(ctx, agent) }
+  const gate = { when: ({ agent }) => swarmOf(ctx, agent) && !isRetiredAgent(ctx, agent) }
 
   const rootIdOf = (agent) => ctx.subagents.rootOf(agent).id
 
@@ -945,7 +959,7 @@ function registerSwarmTools(ctx) {
 
   ctx.effect(() => ctx.tools.register(toolDef({
     name: 'swarm_remove',
-    description: '把成员从板子上移除，只有它的直接上级能这么做。除非 subtree 为 true，否则必须是叶子；路径上不能有正在运行的成员，也不能移除自己。它背后的对话不删，只是这个成员不再可寻址。',
+    description: '把成员从板子上移除，只有它的直接上级能这么做。除非 subtree 为 true，否则必须是叶子；路径上不能有正在运行的成员，也不能移除自己。它背后的对话不删，只是这个成员不再可寻址，也不会再重新入板。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -1013,42 +1027,15 @@ function registerSwarmTools(ctx) {
         }
       }
       const gone = new Set(doomed.map((id) => keyOf(id)))
-      const dead = (id) => gone.has(keyOf(id))
       const removed = doomed.map((id) => nameOf(state, id))
-      state.agents = state.agents.filter((row) => !dead(row.id))
-      state.sessions = Array.isArray(state.sessions)
-        ? state.sessions.filter((row) => !dead(row.id))
-        : state.sessions
-      for (const id of doomed) {
-        delete state.positions[id]
-        delete state.poseRev?.[id]
-        delete state.pings[id]
-        clearUnread(state, id)
-      }
-      if (state.wakes !== undefined) {
-        for (const key of Object.keys(state.wakes)) {
-          if (doomed.some((id) => key.includes(id) || key.includes(keyOf(id)))) delete state.wakes[key]
-        }
-      }
-      if (Array.isArray(state.expose)) {
-        state.expose = state.expose.filter((grant) => !dead(grant?.byId) && !dead(grant?.toId))
-      }
-      if (state.cut !== null && typeof state.cut === 'object' && !Array.isArray(state.cut)) {
-        for (const key of Object.keys(state.cut)) {
-          if (dead(key)) delete state.cut[key]
-          else state.cut[key] = (Array.isArray(state.cut[key]) ? state.cut[key] : []).filter((id) => !dead(id))
-        }
-      }
-      // Groups with one member left are not groups; drop them rather than leave a
-      // room nobody can be in.
-      const dropped = new Set()
-      for (const group of Array.isArray(state.groups) ? state.groups : []) {
-        group.memberIds = (Array.isArray(group.memberIds) ? group.memberIds : []).filter((id) => !dead(id))
-        if (group.memberIds.length < 2) dropped.add(group.id)
-      }
-      state.groups = (Array.isArray(state.groups) ? state.groups : []).filter((group) => !dropped.has(group.id))
-      if (Array.isArray(state.pending)) {
-        state.pending = state.pending.filter((row) => !dead(row?.to) && !dropped.has(String(row?.groupId)))
+      const dropped = forgetMembers(state, gone)
+      // A removed Session must never come back. The host's subagent panel can
+      // still open its conversation (the panel's catalog is append-only), and
+      // that conversation still carries the swarm preset — without a tombstone
+      // the auto-join in guard() boards it again on its next state poll.
+      state.retired = Array.isArray(state.retired) ? state.retired : []
+      for (const key of gone) {
+        if (!state.retired.some((row) => keyOf(row) === key)) state.retired.push(key)
       }
       saveState(state)
       return { id: node.id, removed, groups: dropped.size }
@@ -1715,30 +1702,10 @@ function prune(ctx, state) {
   }
   if (gone.size === 0) return 0
 
-  state.sessions = state.sessions.filter((row) => !gone.has(keyOf(row.id)))
-  state.agents = state.agents.filter((row) => !gone.has(keyOf(row.id)))
-  for (const group of state.groups) {
-    group.memberIds = group.memberIds.filter((member) => member === HUMAN_ID || !gone.has(keyOf(member)))
-  }
-  const dead = new Set(state.groups.filter((group) => group.memberIds.length < 2).map((group) => group.id))
-  state.groups = state.groups.filter((group) => !dead.has(group.id))
-  pruneUnread(state, gone)
-  for (const key of Object.keys(state.positions)) if (gone.has(keyOf(key))) delete state.positions[key]
-  // `selection` and `tagPending` are keyed by Session too. They were left behind
-  // by the first version of this prune, so a deleted conversation kept a group
-  // choice and an undelivered tag on the board forever — invisible, unbounded,
-  // and impossible to attribute to anything once the Session is gone.
-  state.selection = state.selection ?? {}
-  for (const key of Object.keys(state.selection)) if (gone.has(keyOf(key))) delete state.selection[key]
-  state.tagPending = state.tagPending ?? {}
-  for (const key of Object.keys(state.tagPending)) if (gone.has(keyOf(key))) delete state.tagPending[key]
-  // Cuts are keyed by member and name a target; a member that left takes its
-  // own list with it, and its id is dropped from every list that still names it.
-  state.cut = state.cut !== null && typeof state.cut === 'object' && !Array.isArray(state.cut) ? state.cut : {}
-  for (const key of Object.keys(state.cut)) {
-    if (gone.has(keyOf(key))) delete state.cut[key]
-    else state.cut[key] = (Array.isArray(state.cut[key]) ? state.cut[key] : []).filter((id) => !gone.has(keyOf(id)))
-  }
+  // The same sweep `swarm_remove` uses: a conversation that left takes its
+  // groups, tags, pending rows, expose entries, cut lists and room choice with
+  // it, so no path can quietly clean less than the other.
+  forgetMembers(state, gone)
   return gone.size
 }
 
@@ -1780,6 +1747,12 @@ function guard(ctx, sessionId) {
   } catch {
     // The bookkeeping must never take a request down with it.
   }
+  // A Session `swarm_remove` retired is not a member and never joins again.
+  // The host panel can still open its conversation (the panel's catalog is
+  // append-only), and that conversation still carries the swarm preset, so
+  // without this check the auto-join below would put it straight back on the
+  // board on the next state poll.
+  if (isRetired(state, sessionId)) return { state, allowed: false }
   if (isMember(state, sessionId)) return { state, allowed: true }  // A conversation the board already lists - including a subagent whose own
   // workspace lookup fails because it is asleep - still gets its view. The board
   // that answers here is the adopted one from `boards()`, so a write made

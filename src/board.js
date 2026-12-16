@@ -219,9 +219,15 @@ export function blankState(workspaceId) {
     // Address-book grants: a parent hands its own peers to one of its children.
     expose: [],
     // `cut[memberKey] = [agentId...]` — contacts this member removed from its
-    // own address book. One-sided on purpose: the other side's book still has
-    // them, and nothing here reaches across to edit it.
+    // own address book. The other side's book is edited at the same time.
     cut: {},
+    // `retired = [bareKey...]` — Sessions that were taken off the board by
+    // `swarm_remove`. Their DSH conversation may still be opened from the
+    // host's own panel (its catalog is append-only), but a retired Session is
+    // never boarded again by the auto-join in `guard`, and its swarm tools stay
+    // switched off. Without this, opening a removed child's conversation put it
+    // straight back on the board.
+    retired: [],
     positions: {},
     camera: null,
     // Per-field revisions. The camera and each node position are independent
@@ -420,6 +426,9 @@ export function normalizeState(state, key) {
   // all; an array or a string there would make `addressBook` throw on every
   // read, so anything that is not a plain object becomes an empty one.
   if (state.cut === null || typeof state.cut !== 'object' || Array.isArray(state.cut)) state.cut = {}
+  // Boards written before `retired` existed have none; anything that is not a
+  // list of non-empty strings would make `isRetired` throw on every read.
+  state.retired = Array.isArray(state.retired) ? state.retired.filter((id) => typeof id === 'string' && id !== '') : []
   // Boards written by every build before this one carry a transcript and a
   // seen-watermark per member. Neither is read any more; dropping them here is
   // what actually takes the bytes off a user's disk, since the next save writes
@@ -691,6 +700,130 @@ export function pruneUnread(state, gone) {
     }
     if (Object.keys(row).length === 0) delete state.unread[groupKey]
   }
+}
+
+/** Is this Session retired — removed on purpose and never to return? */
+export function isRetired(state, id) {
+  const key = keyOf(id)
+  if (key === '') return false
+  return Array.isArray(state?.retired) && state.retired.some((row) => keyOf(row) === key)
+}
+
+/**
+ * Strip every trace of the members in `gone` from a board.
+ *
+ * `gone` holds bare keys (`keyOf`). Both paths that remove members — an
+ * operator-ordered `swarm_remove` and the registry-driven `prune` — go through
+ * here, so neither can forget a field the other cleaned. Earlier versions left
+ * `expose.ids`, `tags`, `tagPending`, `pending.from`, `selection` and zeroed
+ * unread keys behind, and the dead ids kept turning up in `/state` and in the
+ * board file.
+ *
+ * Returns the ids of the groups that lost too many members to stay groups.
+ */
+export function forgetMembers(state, gone) {
+  if (!(gone instanceof Set) || gone.size === 0) return new Set()
+  const dead = (id) => gone.has(keyOf(id))
+  const pruneKeys = (map) => {
+    if (map === null || typeof map !== 'object' || Array.isArray(map)) return
+    for (const key of Object.keys(map)) if (dead(key)) delete map[key]
+  }
+  state.agents = Array.isArray(state.agents) ? state.agents.filter((row) => !dead(row?.id)) : []
+  state.sessions = Array.isArray(state.sessions)
+    ? state.sessions.filter((row) => !dead(row?.id))
+    : state.sessions
+  pruneKeys(state.positions)
+  pruneKeys(state.poseRev)
+  pruneKeys(state.pings)
+  if (state.wakes !== null && typeof state.wakes === 'object' && !Array.isArray(state.wakes)) {
+    for (const key of Object.keys(state.wakes)) {
+      if ([...gone].some((bare) => bare !== '' && key.includes(bare))) delete state.wakes[key]
+    }
+  }
+  pruneUnread(state, gone)
+  // Address-book grants name a giver, a receiver and a list of contacts. All
+  // three can carry the dead id; filtering only the first two is how the id
+  // survived inside `ids` long after its owner was gone.
+  if (Array.isArray(state.expose)) {
+    state.expose = state.expose
+      .filter((grant) => !dead(grant?.byId) && !dead(grant?.toId))
+      .map((grant) => Array.isArray(grant?.ids)
+        ? { ...grant, ids: grant.ids.filter((id) => !dead(id)) }
+        : grant)
+  }
+  if (state.cut !== null && typeof state.cut === 'object' && !Array.isArray(state.cut)) {
+    for (const key of Object.keys(state.cut)) {
+      if (dead(key)) delete state.cut[key]
+      else state.cut[key] = (Array.isArray(state.cut[key]) ? state.cut[key] : []).filter((id) => !dead(id))
+    }
+  }
+  // Groups with one member left are not groups; drop them rather than leave a
+  // room nobody can be in.
+  const dropped = new Set()
+  for (const group of Array.isArray(state.groups) ? state.groups : []) {
+    group.memberIds = (Array.isArray(group.memberIds) ? group.memberIds : []).filter((id) => !dead(id))
+    if (group.memberIds.length < 2) dropped.add(group.id)
+  }
+  state.groups = (Array.isArray(state.groups) ? state.groups : []).filter((group) => !dropped.has(group.id))
+  // A dropped room's unread counters belong to no room that exists any more.
+  if (state.unread !== null && typeof state.unread === 'object' && !Array.isArray(state.unread)) {
+    for (const id of dropped) delete state.unread[id]
+  }
+  // Deliveries: a dead sender or receiver has nobody to answer, and a dead room
+  // has nowhere to land.
+  if (Array.isArray(state.pending)) {
+    state.pending = state.pending.filter(
+      (row) => !dead(row?.to) && !dead(row?.from) && !dropped.has(String(row?.groupId)),
+    )
+  }
+  // Tags are rows about turns. The member's own replies go with the member; a
+  // room that no longer exists is struck from the rows that named it, and a row
+  // left with no room at all goes too.
+  if (Array.isArray(state.tags)) {
+    const kept = []
+    for (const row of state.tags) {
+      if (row === null || typeof row !== 'object') { kept.push(row); continue }
+      if (dead(row.sessionId)) continue
+      if (Array.isArray(row.groups)) {
+        const groups = row.groups.filter((id) => !dropped.has(String(id)))
+        // A row that started with no room at all is a record of an untagged
+        // turn (`empty` flags it); only a row this cleanup emptied is a row
+        // with nothing left to say.
+        if (groups.length === 0) {
+          if (row.groups.length === 0) kept.push(row)
+          continue
+        }
+        kept.push(groups.length === row.groups.length ? row : { ...row, groups })
+        continue
+      }
+      kept.push(row)
+    }
+    state.tags = kept
+  }
+  // A pending tag is keyed by the member about to speak; it also names rooms
+  // that may have just been dropped.
+  if (state.tagPending !== null && typeof state.tagPending === 'object' && !Array.isArray(state.tagPending)) {
+    for (const key of Object.keys(state.tagPending)) {
+      if (dead(key)) { delete state.tagPending[key]; continue }
+      const row = state.tagPending[key]
+      if (row !== null && typeof row === 'object' && Array.isArray(row.groups)) {
+        row.groups = row.groups.filter((id) => !dropped.has(String(id)))
+        if (row.groups.length === 0) delete state.tagPending[key]
+      }
+    }
+  }
+  // A room choice that belongs to a dead member, or names a room that is gone,
+  // points the pane at nothing.
+  if (state.selection !== null && typeof state.selection === 'object' && !Array.isArray(state.selection)) {
+    for (const key of Object.keys(state.selection)) {
+      if (dead(key) || dropped.has(String(state.selection[key]))) delete state.selection[key]
+    }
+  }
+  if (state.focus !== null && state.focus !== undefined
+    && (dead(state.focus) || dropped.has(String(state.focus)))) {
+    state.focus = null
+  }
+  return dropped
 }
 
 export function directGroup(state, a, b) {
